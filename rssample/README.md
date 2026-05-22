@@ -47,6 +47,102 @@ with MultiCameraSession(["<serial1>", "<serial2>"]) as session:
     dicts = session.get_samples_as_dicts()
 ```
 
+## 采样数据字典 `samples`
+
+采集结束后，通过 `session.get_samples()` 或 `session.get_samples_as_dicts()` 获取。顶层按设备 **serial** 分桶，每台相机对应一个列表，列表元素为按抓取顺序排列的帧记录。
+
+### 类型别名
+
+```text
+SamplesDict = Dict[str, List[FrameRecord]]
+```
+
+### 顶层结构
+
+| 层级 | 类型 | 说明 |
+|------|------|------|
+| 键 `serial` | `str` | 相机序列号（如 D435i / D405 各一台） |
+| 值 | `List[FrameRecord]` | 该相机所有采样帧，按 `index` 从 0 递增 |
+
+### 单帧记录 `FrameRecord`
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `serial` | `str` | 设备序列号 |
+| `model` | `str` | 设备名称（SDK 返回，如 `Intel RealSense D435I`） |
+| `index` | `int` | 该相机会话内帧序号，从 0 开始 |
+| `wall_time` | `float` | 主机墙钟时间（`time.time()`，Unix 秒，浮点） |
+| `device_timestamp_ms` | `float` | 相机帧时间戳（`color_frame.get_timestamp()`，毫秒） |
+| `width` | `int` | 图像宽度（默认 1280） |
+| `height` | `int` | 图像高度（默认 720） |
+| `image` | `np.ndarray` | RGB 图像，形状 `(height, width, 3)`，`dtype=uint8` |
+
+### 结构示意（两台相机）
+
+```python
+samples = {
+    "123456789012": [   # D435i serial
+        FrameRecord(
+            serial="123456789012",
+            model="Intel RealSense D435I",
+            index=0,
+            wall_time=1716361200.125,
+            device_timestamp_ms=12345.67,
+            width=1280,
+            height=720,
+            image=<ndarray (720, 1280, 3)>,
+        ),
+        FrameRecord(...),  # index=1, 2, ...
+    ],
+    "987654321098": [   # D405 serial
+        FrameRecord(
+            serial="987654321098",
+            model="Intel RealSense D405",
+            index=0,
+            ...
+        ),
+    ],
+}
+```
+
+### 普通字典形式 `get_samples_as_dicts()`
+
+`session.get_samples_as_dicts()` 将每条 `FrameRecord` 转为 `dict`，字段名相同：
+
+```python
+dicts = {
+    "123456789012": [
+        {
+            "serial": "123456789012",
+            "model": "Intel RealSense D435I",
+            "index": 0,
+            "wall_time": 1716361200.125,
+            "device_timestamp_ms": 12345.67,
+            "width": 1280,
+            "height": 720,
+            "image": <ndarray (720, 1280, 3)>,  # include_image=False 时可省略
+        },
+        ...
+    ],
+    "987654321098": [...],
+}
+```
+
+### 获取方式
+
+| 方法 | 返回 | 说明 |
+|------|------|------|
+| `get_samples()` | `Dict[str, List[FrameRecord]]` | 默认返回快照列表 |
+| `get_samples(copy_images=True)` | 同上 | 图像数组深拷贝 |
+| `get_samples_as_dicts(include_image=True)` | `Dict[str, list]` | 每条为普通 `dict` |
+| `get_sample_count(serial=None)` | `int` | 指定 serial 或全部合计条数 |
+
+### 备注
+
+- 采样与预览**同频**：每抓取一帧写入一条记录。
+- 各相机在**独立线程**中写入，互不影响；同一 `serial` 内 `index` 连续。
+- `max_samples_per_device > 0`（如 CLI `--max-samples`）时，每台仅保留最近 N 条，避免内存无限增长。
+
 ## 上线前检查
 
 ```bash
